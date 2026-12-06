@@ -26,8 +26,15 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v4
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch by commit hash yet. Downloading the
+      # branch tarball avoids git entirely and keeps the workflow simple.
+      - name: Download the repository
+        run: |
+          mkdir -p source
+          curl -fsSL \
+            "https://github.com/${GITHUB_REPOSITORY}/archive/refs/heads/${GITHUB_REF_NAME}.tar.gz" \
+            | tar -xz --strip-components=1 -C source
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -35,7 +42,7 @@ jobs:
       - name: Upload the static site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: source/site
 
       - name: Deploy to GitHub Pages
         id: deployment
