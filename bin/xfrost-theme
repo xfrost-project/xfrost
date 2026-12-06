@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+#
+# xfrost-theme -- theme switcher.
+#
+# Applying a theme updates GTK settings, icons, wallpaper, polybar colors and
+# the rofi palette live. No logout or reboot is required.
+set -euo pipefail
+
+SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SELF_DIR="$(dirname -- "$SELF")"
+LIB=""
+for candidate in "${XDG_CONFIG_HOME:-$HOME/.config}/xfrost/scripts/lib.sh" \
+    "${SELF_DIR}/../scripts/lib.sh"; do
+    if [[ -f "$candidate" ]]; then
+        LIB="$candidate"
+        break
+    fi
+done
+[[ -n "$LIB" ]] || {
+    printf 'xfrost: cannot locate scripts/lib.sh\n' >&2
+    exit 1
+}
+# shellcheck disable=SC1090
+source "$LIB"
+
+THEMES_DIR="$(xfrost_themes_dir)"
+SCRIPTS_DIR="$(xfrost_scripts_dir)"
+STATE_DIR="$(xfrost_state_dir)"
+CURRENT_FILE="${STATE_DIR}/current-theme"
+
+usage() {
+    cat <<'EOF'
+Usage: xfrost-theme <command>
+
+Commands:
+  list           List installed themes
+  current        Print the current theme name
+  apply <name>   Apply a theme (GTK, icons, wallpaper, polybar, rofi)
+  next           Apply the next theme alphabetically (wraps around)
+  prev           Apply the previous theme (wraps around)
+
+Themes live in ~/.config/xfrost/themes/<name>/ with theme.env and
+wallpaper.txt. Changes apply live; no logout is required.
+EOF
+}
+
+list_themes() {
+    local dir
+    THEMES=()
+    [[ -d "$THEMES_DIR" ]] || die "themes directory not found: $THEMES_DIR"
+    while IFS= read -r dir; do
+        [[ -f "$dir/theme.env" ]] || continue
+        THEMES+=("$(basename -- "$dir")")
+    done < <(find "$THEMES_DIR" -mindepth 1 -maxdepth 1 -type d -print | sort)
+    ((${#THEMES[@]} > 0)) || die "no themes found in $THEMES_DIR"
+}
+
+read_current() {
+    if [[ -f "$CURRENT_FILE" ]]; then
+        tr -d '[:space:]' <"$CURRENT_FILE"
+    fi
+}
+
+theme_dir_for() {
+    local name="$1"
+    [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid theme name: '$name' (letters, digits, '.', '_' and '-' only)"
+    printf '%s/%s\n' "$THEMES_DIR" "$name"
+}
+
+apply_theme() {
+    local name="$1"
+    local theme_dir
+    theme_dir="$(theme_dir_for "$name")"
+
+    [[ -d "$theme_dir" ]] || die "theme not found: $name (run 'xfrost-theme list')"
+    [[ -f "$theme_dir/theme.env" ]] || die "theme is missing theme.env: $theme_dir"
+
+    # Safe loader: only whitelisted KEY=VALUE lines, no shell execution.
+    read_theme_env "$theme_dir/theme.env"
+    [[ -n "${THEME_NAME:-}" ]] || THEME_NAME="$name"
+
+    export XFROST_THEME_DIR="$theme_dir"
+    if ! is_x11; then
+        log_warn "not an X11/XFCE session; theme files will be written but live changes are skipped"
+        export XFROST_SKIP_LIVE=1
+    fi
+
+    local issues=0
+    local step
+
+    step() {
+        local label="$1"
+        shift
+        log_info "$label"
+        if ! "$@"; then
+            log_warn "$label failed; continuing with the remaining steps"
+            issues=$((issues + 1))
+        fi
+    }
+
+    log_info "applying theme '$name' from $theme_dir"
+
+    step "applying GTK theme and fonts" "$SCRIPTS_DIR/apply-gtk.sh"
+    step "applying icon and cursor theme" "$SCRIPTS_DIR/apply-icons.sh"
+
+    if [[ -f "$theme_dir/wallpaper.txt" ]]; then
+        local wallpaper
+        wallpaper="$(read_first_line "$theme_dir/wallpaper.txt" || true)"
+        if [[ -n "$wallpaper" ]]; then
+            step "applying wallpaper" "$SCRIPTS_DIR/apply-wallpaper.sh" "$wallpaper"
+        else
+            log_warn "no wallpaper URL in $theme_dir/wallpaper.txt"
+            issues=$((issues + 1))
+        fi
+    else
+        log_warn "theme has no wallpaper.txt: $theme_dir"
+        issues=$((issues + 1))
+    fi
+
+    step "updating polybar colors" "$SCRIPTS_DIR/apply-polybar.sh"
+    step "updating rofi palette" "$SCRIPTS_DIR/apply-rofi.sh"
+
+    ensure_dir "$STATE_DIR"
+    printf '%s\n' "$name" >"$CURRENT_FILE"
+
+    printf '\n'
+    log_success "theme applied: ${THEME_NAME:-$name}"
+    printf '  GTK theme:    %s\n' "${GTK_THEME:-unset}"
+    printf '  icon theme:   %s\n' "${ICON_THEME:-unset}"
+    printf '  cursor theme: %s\n' "${CURSOR_THEME:-unset}"
+    printf '  fonts:        %s / %s\n' "${FONT_NAME:-unset}" "${MONOSPACE_FONT:-unset}"
+    printf '  bar bg/fg:    %s / %s\n' "${BAR_BG:-unset}" "${BAR_FG:-unset}"
+    printf '  rofi bg/fg:   %s / %s\n' "${ROFI_BG:-unset}" "${ROFI_FG:-unset}"
+
+    local missing=()
+    for cmd in picom polybar rofi feh; do
+        have_cmd "$cmd" || missing+=("$cmd")
+    done
+    if ((${#missing[@]} > 0)); then
+        log_warn "optional dependencies not installed: ${missing[*]} (install what you need with pacman)"
+    fi
+
+    if ((issues > 0)); then
+        log_warn "theme applied with $issues issue(s); see the messages above"
+        return 1
+    fi
+    return 0
+}
+
+main() {
+    local command="${1:-}"
+    if [[ "$command" == "-h" || "$command" == "--help" || "$command" == "help" ]]; then
+        usage
+        exit 0
+    fi
+    [[ -n "$command" ]] || {
+        usage
+        exit 1
+    }
+    shift || true
+
+    local current i found
+    case "$command" in
+        list)
+            list_themes
+            current="$(read_current)"
+            for i in "${!THEMES[@]}"; do
+                if [[ "${THEMES[$i]}" == "$current" ]]; then
+                    printf '* %s\n' "${THEMES[$i]}"
+                else
+                    printf '  %s\n' "${THEMES[$i]}"
+                fi
+            done
+            ;;
+        current)
+            current="$(read_current)"
+            printf '%s\n' "${current:-none}"
+            ;;
+        apply)
+            (($# == 1)) || die "usage: xfrost-theme apply <name>"
+            apply_theme "$1"
+            ;;
+        next | prev)
+            (($# == 0)) || die "'$command' takes no arguments"
+            list_themes
+            current="$(read_current)"
+            found=-1
+            for i in "${!THEMES[@]}"; do
+                if [[ "${THEMES[$i]}" == "$current" ]]; then
+                    found="$i"
+                    break
+                fi
+            done
+
+            local count="${#THEMES[@]}"
+            local target
+            if [[ "$command" == "next" ]]; then
+                if ((found < 0)); then
+                    target=0
+                else
+                    target=$(((found + 1) % count))
+                fi
+            else
+                if ((found < 0)); then
+                    target=$((count - 1))
+                else
+                    target=$(((found - 1 + count) % count))
+                fi
+            fi
+
+            apply_theme "${THEMES[$target]}"
+            ;;
+        *)
+            die "unknown command: $command (see --help)"
+            ;;
+    esac
+}
+
+main "$@"

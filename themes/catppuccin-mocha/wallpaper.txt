@@ -1,0 +1,4 @@
+# catppuccin-mocha wallpaper. Downloaded on first apply and cached under
+# ${XDG_CACHE_HOME:-$HOME/.cache}/xfrost/wallpapers/.
+# Source: Unsplash (free to use under the Unsplash License).
+https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=2560&q=80

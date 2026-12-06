@@ -1,0 +1,461 @@
+#!/usr/bin/env bash
+#
+# xfrost-picom -- safe picom wrapper with a watchdog.
+#
+# Why this exists
+# ---------------
+# picom and xfwm4's built-in compositor must never run at the same time; doing
+# so is a common cause of black screens and broken window decorations. This
+# wrapper:
+#
+#   1. disables xfwm4 compositing before picom starts,
+#   2. monitors picom while it runs,
+#   3. re-enables xfwm4 compositing if picom exits unexpectedly.
+#
+# `--daemon` detaches the watchdog (used by the autostart entry); the default
+# foreground mode is useful for debugging because logs go to the terminal and
+# the wrapper exits with picom's status.
+set -euo pipefail
+
+SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SELF_DIR="$(dirname -- "$SELF")"
+
+LIB=""
+for candidate in "${XDG_CONFIG_HOME:-$HOME/.config}/xfrost/scripts/lib.sh" \
+    "${SELF_DIR}/../scripts/lib.sh"; do
+    if [[ -f "$candidate" ]]; then
+        LIB="$candidate"
+        break
+    fi
+done
+[[ -n "$LIB" ]] || {
+    printf 'xfrost: cannot locate scripts/lib.sh\n' >&2
+    exit 1
+}
+# shellcheck disable=SC1090
+source "$LIB"
+
+CONF="$(xfrost_config_dir)/picom/picom.conf"
+LOG_FILE="$(xfrost_log_dir)/picom-wrapper.log"
+PID_FILE="$(xfrost_runtime_dir)/xfrost-picom.pid"
+CHILD_PID_FILE="$(xfrost_runtime_dir)/xfrost-picom-child.pid"
+STOP_FLAG="$(xfrost_runtime_dir)/xfrost-picom.stopping"
+
+usage() {
+    cat <<'EOF'
+Usage: xfrost-picom <command> [options]
+
+Commands:
+  start                     Start picom under the watchdog (foreground)
+  start --daemon            Start the watchdog in the background (autostart)
+  stop [--keep-xfwm-off]    Stop picom and restore xfwm4 compositing
+  restart [--foreground]    Restart picom (daemonized by default)
+  status                    Show wrapper/picom/compositing status
+  enable-xfwm-compositing   Turn xfwm4's compositor on (recovery)
+  disable-xfwm-compositing  Turn xfwm4's compositor off
+
+The watchdog always disables xfwm4 compositing before starting picom and
+re-enables it automatically if picom crashes or exits unexpectedly.
+
+Log: ~/.local/state/xfrost/logs/picom-wrapper.log
+EOF
+}
+
+wlog() {
+    ensure_dir "$(dirname -- "$LOG_FILE")"
+    printf '%s [%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$$" "$*" >>"$LOG_FILE"
+}
+
+say() {
+    printf '%s\n' "$*"
+    wlog "$*"
+}
+
+pid_from_file() {
+    local file="$1"
+    [[ -f "$file" ]] || return 1
+    tr -cd '0-9' <"$file"
+}
+
+wrapper_running() {
+    local pid
+    pid="$(pid_from_file "$PID_FILE")" || return 1
+    [[ -n "$pid" ]] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null | grep -q 'xfrost-picom' || return 1
+    return 0
+}
+
+child_running() {
+    local pid
+    pid="$(pid_from_file "$CHILD_PID_FILE")" || return 1
+    [[ -n "$pid" ]] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    is_picom_process "$pid"
+}
+
+# A real picom is a binary whose comm is "picom", but some users run picom
+# through a wrapper script. Accept either form so the watchdog and stop logic
+# do not lose track of a wrapped picom.
+is_picom_process() {
+    local pid="$1"
+    [[ -n "$pid" ]] || return 1
+    if [[ "$(cat "/proc/${pid}/comm" 2>/dev/null || true)" == "picom" ]]; then
+        return 0
+    fi
+    tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null | grep -q 'picom'
+}
+
+remove_pidfile_if_ours() {
+    local file="$1"
+    local pid="$2"
+    if [[ -f "$file" && "$(tr -cd '0-9' <"$file" 2>/dev/null || true)" == "$pid" ]]; then
+        rm -f -- "$file"
+    fi
+}
+
+stop_wrapper() {
+    local pid
+    if ! pid="$(pid_from_file "$PID_FILE")" || [[ -z "$pid" ]]; then
+        return 0
+    fi
+
+    if kill -0 "$pid" 2>/dev/null; then
+        if ! tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null | grep -q 'xfrost-picom'; then
+            log_warn "pid $pid in $PID_FILE is not an xfrost-picom watchdog; leaving it alone"
+            rm -f -- "$PID_FILE"
+            return 0
+        fi
+
+        kill -TERM "$pid" 2>/dev/null || true
+        local i
+        for i in {1..60}; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            log_warn "watchdog did not exit after SIGTERM; sending SIGKILL"
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
+    fi
+
+    rm -f -- "$PID_FILE"
+}
+
+stop_child() {
+    local pid
+    if ! pid="$(pid_from_file "$CHILD_PID_FILE")" || [[ -z "$pid" ]]; then
+        return 0
+    fi
+
+    if kill -0 "$pid" 2>/dev/null && is_picom_process "$pid"; then
+        kill -TERM "$pid" 2>/dev/null || true
+        local i
+        for i in {1..50}; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
+    fi
+
+    rm -f -- "$CHILD_PID_FILE"
+}
+
+# ---------------------------------------------------------------------------
+# The watchdog itself. Runs in the foreground; `start --daemon` re-executes
+# this script as `__watch` under setsid.
+# ---------------------------------------------------------------------------
+supervise() {
+    local conf="$1"
+    local child=""
+    local stop_requested=0
+    local rc=0
+
+    ensure_dir "$(xfrost_runtime_dir)"
+    ensure_dir "$(dirname -- "$LOG_FILE")"
+    ensure_dir "$(dirname -- "$CONF")"
+
+    printf '%s\n' "$$" >"$PID_FILE"
+    say "watchdog started (pid $$); config: $conf"
+
+    # Forward termination to picom, then decide below whether compositing
+    # needs to be restored. The stop command creates STOP_FLAG so an explicit
+    # `xfrost-picom stop` can choose --keep-xfwm-off.
+    # shellcheck disable=SC2064
+    trap 'stop_requested=1; if [[ -n "${child:-}" ]]; then kill -TERM "$child" 2>/dev/null || true; fi' TERM INT HUP
+
+    if ! xfwm_compositing_set false; then
+        say "warning: could not disable xfwm4 compositing; starting picom anyway"
+    else
+        say "xfwm4 compositing disabled"
+    fi
+
+    picom --config "$conf" >>"$LOG_FILE" 2>&1 &
+    child=$!
+    printf '%s\n' "$child" >"$CHILD_PID_FILE"
+    say "picom started (pid $child)"
+
+    set +e
+    wait "$child"
+    rc=$?
+    if ((stop_requested)); then
+        # Give picom a moment to finish its own shutdown.
+        wait "$child" 2>/dev/null
+    fi
+    set -e
+
+    remove_pidfile_if_ours "$PID_FILE" "$$"
+    remove_pidfile_if_ours "$CHILD_PID_FILE" "$child"
+
+    if ((stop_requested)); then
+        if [[ -f "$STOP_FLAG" ]]; then
+            say "watchdog stopping on request (picom exit $rc)"
+            exit 0
+        fi
+
+        # Killed by something other than `xfrost-picom stop` (session manager,
+        # manual kill, ...). Never leave the desktop without a compositor.
+        say "watchdog interrupted externally; restoring xfwm4 compositing"
+        xfwm_compositing_set true || log_error "could not restore xfwm4 compositing"
+        exit 0
+    fi
+
+    say "ERROR: picom exited unexpectedly (status $rc)"
+    if xfwm_compositing_set true; then
+        say "recovery: xfwm4 compositing re-enabled"
+    else
+        log_error "recovery FAILED: could not re-enable xfwm4 compositing; run: xfconf-query -c xfwm4 -p /general/use_compositing --create -t bool -s true"
+    fi
+
+    # Last resort: if the window manager itself vanished, bring it back once.
+    # Re-enabling compositing is the primary and sufficient recovery action.
+    if ! pgrep -x xfwm4 >/dev/null 2>&1 && have_cmd xfwm4; then
+        say "recovery: xfwm4 is not running; attempting 'xfwm4 --replace'"
+        nohup xfwm4 --replace >>"$LOG_FILE" 2>&1 &
+    fi
+
+    exit 1
+}
+
+cmd_start() {
+    local daemon=0
+
+    while (($# > 0)); do
+        case "$1" in
+            --daemon) daemon=1; shift ;;
+            --foreground) daemon=0; shift ;;
+            -h | --help) usage; exit 0 ;;
+            *) die "unknown start option: $1 (see --help)" ;;
+        esac
+    done
+
+    require_x11
+    have_cmd picom || die "picom is not installed (sudo pacman -S picom)"
+    [[ -f "$CONF" ]] || die "picom config not found: $CONF (run ./install.sh)"
+
+    if wrapper_running; then
+        log_info "picom watchdog is already running (pid $(pid_from_file "$PID_FILE")); use 'xfrost-picom restart' to restart it"
+        return 0
+    fi
+
+    # A watchdog killed with SIGKILL can leave picom behind. Reap it before
+    # starting a new supervisor so we never run two compositors at once.
+    if child_running; then
+        log_warn "found an orphaned picom from a previous watchdog; stopping it first"
+        stop_child
+    fi
+
+    # Refuse to race a picom instance that xfrost does not manage.
+    if have_cmd pgrep && pgrep -x picom >/dev/null 2>&1; then
+        die "another picom instance is already running (not managed by xfrost); stop it first (pkill -x picom) and retry"
+    fi
+
+    # Clean up stale runtime files from an unclean shutdown.
+    rm -f -- "$PID_FILE" "$CHILD_PID_FILE" "$STOP_FLAG"
+
+    # Disable xfwm4 compositing *before* picom touches the screen. The
+    # supervisor repeats this, but doing it here makes the ordering explicit.
+    if ! xfwm_compositing_set false; then
+        log_warn "could not disable xfwm4 compositing before start"
+    fi
+
+    ensure_dir "$(xfrost_log_dir)"
+    # Keep the log from growing without bound across sessions.
+    if [[ -f "$LOG_FILE" ]] && (($(wc -c <"$LOG_FILE") > 1048576)); then
+        mv -f -- "$LOG_FILE" "${LOG_FILE}.old"
+    fi
+
+    if ((daemon == 0)); then
+        supervise "$CONF"
+        return
+    fi
+
+    if have_cmd setsid; then
+        setsid "$SELF" __watch --config "$CONF" >>"$LOG_FILE" 2>&1 </dev/null &
+    else
+        nohup "$SELF" __watch --config "$CONF" >>"$LOG_FILE" 2>&1 </dev/null &
+    fi
+    disown 2>/dev/null || true
+
+    # Wait for the supervisor to write its pidfile and launch picom.
+    local i
+    for i in {1..80}; do
+        if wrapper_running && child_running; then
+            break
+        fi
+        if [[ -f "$PID_FILE" ]] && ! wrapper_running; then
+            # Supervisor came and went: picom could not start.
+            break
+        fi
+        sleep 0.1
+    done
+
+    if ! wrapper_running; then
+        log_error "picom watchdog exited during startup; last log lines:"
+        tail -n 20 "$LOG_FILE" >&2 || true
+        die "picom failed to start (see $LOG_FILE)"
+    fi
+    if ! child_running; then
+        log_error "picom is not running although the watchdog is up; last log lines:"
+        tail -n 20 "$LOG_FILE" >&2 || true
+        # Let the watchdog notice the exit and restore compositing.
+        sleep 0.5
+        die "picom failed to stay running (see $LOG_FILE)"
+    fi
+
+    log_success "picom started with watchdog (pid $(pid_from_file "$PID_FILE"))"
+}
+
+cmd_stop() {
+    local keep_xfwm_off=0
+
+    while (($# > 0)); do
+        case "$1" in
+            --keep-xfwm-off) keep_xfwm_off=1; shift ;;
+            -h | --help) usage; exit 0 ;;
+            *) die "unknown stop option: $1 (see --help)" ;;
+        esac
+    done
+
+    # Tell the supervisor this is a deliberate stop so it does not race us on
+    # compositing restoration.
+    ensure_dir "$(xfrost_runtime_dir)"
+    : >"$STOP_FLAG"
+
+    stop_wrapper
+    stop_child
+    rm -f -- "$STOP_FLAG"
+
+    if ((keep_xfwm_off == 1)); then
+        log_warn "picom stopped; xfwm4 compositing left disabled (--keep-xfwm-off)"
+        return 0
+    fi
+
+    if [[ "${XFROST_SKIP_LIVE:-0}" == "1" ]]; then
+        log_info "live apply disabled; xfwm4 compositing untouched"
+        return 0
+    fi
+
+    if ! is_x11; then
+        log_warn "not an X11 session; cannot re-enable xfwm4 compositing"
+        return 0
+    fi
+
+    if xfwm_compositing_set true; then
+        log_success "picom stopped; xfwm4 compositing restored"
+    else
+        log_error "picom stopped but xfwm4 compositing could not be restored; run: xfconf-query -c xfwm4 -p /general/use_compositing --create -t bool -s true"
+        return 1
+    fi
+}
+
+cmd_restart() {
+    local daemon=1
+    local keep_xfwm_off=0
+
+    while (($# > 0)); do
+        case "$1" in
+            --foreground) daemon=0; shift ;;
+            --daemon) daemon=1; shift ;;
+            --keep-xfwm-off) keep_xfwm_off=1; shift ;;
+            -h | --help) usage; exit 0 ;;
+            *) die "unknown restart option: $1 (see --help)" ;;
+        esac
+    done
+
+    if ((keep_xfwm_off == 1)); then
+        cmd_stop --keep-xfwm-off
+    else
+        cmd_stop
+    fi
+
+    if ((daemon == 1)); then
+        cmd_start --daemon
+    else
+        cmd_start
+    fi
+}
+
+cmd_status() {
+    local wrapper_pid="" picom_pid="" compositing="unknown"
+
+    wrapper_running && wrapper_pid="$(pid_from_file "$PID_FILE")" || true
+    child_running && picom_pid="$(pid_from_file "$CHILD_PID_FILE")" || true
+    if [[ -z "$picom_pid" ]] && have_cmd pgrep; then
+        picom_pid="$(pgrep -x picom | head -n 1 || true)"
+    fi
+    compositing="$(xfwm_compositing_get || true)"
+    [[ -n "$compositing" ]] || compositing="unknown (xfconf-query unavailable)"
+
+    printf 'xfrost-picom status\n'
+    printf '  config:          %s\n' "$CONF"
+    printf '  log:             %s\n' "$LOG_FILE"
+    printf '  watchdog:        %s\n' "${wrapper_pid:+running (pid $wrapper_pid)}${wrapper_pid:-stopped}"
+    printf '  picom:           %s\n' "${picom_pid:+running (pid $picom_pid)}${picom_pid:-stopped}"
+    printf '  xfwm4 compositing: %s\n' "$compositing"
+}
+
+main() {
+    local command="${1:-}"
+    [[ -n "$command" ]] || {
+        usage
+        exit 1
+    }
+    shift || true
+
+    case "$command" in
+        start) cmd_start "$@" ;;
+        stop) cmd_stop "$@" ;;
+        restart) cmd_restart "$@" ;;
+        status) cmd_status ;;
+        __watch)
+            local conf="$CONF"
+            while (($# > 0)); do
+                case "$1" in
+                    --config) conf="${2:?--config needs a value}"; shift 2 ;;
+                    *) die "unknown __watch option: $1" ;;
+                esac
+            done
+            require_x11
+            have_cmd picom || die "picom is not installed"
+            [[ -f "$conf" ]] || die "picom config not found: $conf"
+            supervise "$conf"
+            ;;
+        enable-xfwm-compositing)
+            require_x11
+            xfwm_compositing_set true || die "could not enable xfwm4 compositing"
+            log_success "xfwm4 compositing enabled"
+            ;;
+        disable-xfwm-compositing)
+            require_x11
+            xfwm_compositing_set false || die "could not disable xfwm4 compositing"
+            log_success "xfwm4 compositing disabled (make sure picom is running)"
+            ;;
+        -h | --help | help) usage ;;
+        *) die "unknown command: $command (see --help)" ;;
+    esac
+}
+
+main "$@"

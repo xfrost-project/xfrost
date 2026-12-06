@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="xfrost — a frosted-glass XFCE rice for Arch Linux, inspired by Omarchy. Blur, rounded corners, live themes and a safe picom watchdog.">
+  <title>xfrost — a frosted-glass XFCE rice for Arch Linux</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body data-theme="nord-frost">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <nav class="nav wrap" aria-label="Main navigation">
+      <a class="brand" href="#top" aria-label="xfrost home">
+        <span class="brand-mark" aria-hidden="true">❄</span>
+        <span>xfrost</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">
+        Menu
+      </button>
+      <ul class="nav-links" id="nav-links">
+        <li><a href="#features">Features</a></li>
+        <li><a href="#themes">Themes</a></li>
+        <li><a href="#keybinds">Keybinds</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#help">Help</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap" id="top">
+      <div class="hero-copy">
+        <p class="eyebrow">Arch Linux · XFCE · X11</p>
+        <h1>Frosted glass,<br><span class="grad">calm focus.</span></h1>
+        <p class="tagline">
+          A frosted-glass XFCE rice for Arch Linux, inspired by Omarchy.
+          Blur, rounded corners, soft shadows and a terminal-style bar — installed
+          with one safe command.
+        </p>
+
+        <div class="cta">
+          <a class="btn primary" href="#install">Install xfrost</a>
+          <a class="btn" href="#themes">Preview themes</a>
+        </div>
+
+        <div class="install-cmd">
+          <code id="hero-command">git clone https://github.com/xfrost/xfrost.git
+cd xfrost &amp;&amp; ./install.sh</code>
+          <button class="copy-btn" type="button" data-copy="#hero-command">Copy</button>
+        </div>
+        <p class="hero-note">No binaries. Text configs only. Idempotent installer with timestamped backups.</p>
+      </div>
+
+      <div class="desktop" aria-hidden="true">
+        <div class="ridge ridge-one"></div>
+        <div class="ridge ridge-two"></div>
+
+        <div class="panel">
+          <div class="panel-left">
+            <span class="ws active">1</span>
+            <span class="ws">2</span>
+            <span class="ws">3</span>
+            <span class="panel-app">~</span>
+          </div>
+          <div class="panel-center"><span data-theme-label>nord-frost</span></div>
+          <div class="panel-right">
+            <span>cpu 12%</span>
+            <span>mem 38%</span>
+            <span class="clock">09:41</span>
+          </div>
+        </div>
+
+        <div class="win win-term">
+          <div class="win-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span class="win-title">xfrost ~ zsh</span>
+          </div>
+          <div class="win-body term">
+            <p><span class="prompt">~ ❯</span> xfrost-theme next</p>
+            <p class="out">✓ theme applied: catppuccin-mocha</p>
+            <p><span class="prompt">~ ❯</span> xfrost-wall random</p>
+            <p class="out">✓ wallpaper applied to 2 backdrops</p>
+            <p><span class="prompt">~ ❯</span> <span class="cursor">▌</span></p>
+          </div>
+        </div>
+
+        <div class="win win-small">
+          <div class="win-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span class="win-title">rofi</span>
+          </div>
+          <div class="win-body rofi-mock">
+            <div class="rofi-search">Search…</div>
+            <ul>
+              <li class="active">Firefox</li>
+              <li>Terminal</li>
+              <li>Files</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap">
+      <aside class="safety" aria-label="Compositor safety note">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">
+          <path d="M12 3 4.5 6v5.5c0 4.6 3.2 8 7.5 9.5 4.3-1.5 7.5-4.9 7.5-9.5V6L12 3Z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+        <p>
+          <strong>Compositor safety built in.</strong>
+          xfrost disables xfwm4 compositing when picom runs and restores it
+          automatically if picom crashes — so you never get stuck with a black desktop.
+        </p>
+      </aside>
+    </div>
+
+    <section class="section wrap" id="features">
+      <div class="section-head">
+        <p class="eyebrow">What you get</p>
+        <h2>Small details, working together.</h2>
+        <p>Every piece is a plain text file or a small Bash script. Nothing is hidden, nothing requires a build step.</p>
+      </div>
+
+      <div class="grid features-grid">
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 5 6v5c0 4.5 3 8 7 9.5 4-1.5 7-5 7-9.5V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+          </span>
+          <h3>Watchdog safety</h3>
+          <p>picom runs under a supervisor that restores xfwm4 compositing the moment it fails.</p>
+        </article>
+
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
+          </span>
+          <h3>Frosted glass</h3>
+          <p>Dual-Kawase blur, subtle transparency, 12 px corners and soft cool shadows.</p>
+        </article>
+
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+          <h3>Live themes</h3>
+          <p>Nord Frost, Catppuccin Mocha and Tokyo Night — switch GTK, bar and rofi live.</p>
+        </article>
+
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/></svg>
+          </span>
+          <h3>Wallpaper engine</h3>
+          <p>Next, previous, random or custom. Every monitor and workspace, cached locally.</p>
+        </article>
+
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h9"/><circle cx="9" cy="6" r="1.6" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="7" cy="18" r="1.6" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <h3>Two bars, one command</h3>
+          <p>Polybar first, xfce4-panel as a safe fallback. Toggle without duplicates.</p>
+        </article>
+
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h1m3 0h1m3 0h1m3 0h1M7 14h1m3 0h1m3 0h1m3 0h1"/></svg>
+          </span>
+          <h3>Keyboard first</h3>
+          <p>Super-based shortcuts for theme, wallpaper, rofi, terminal, bar and compositor.</p>
+        </article>
+
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="10" width="14" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2.5"/></svg>
+          </span>
+          <h3>Safe installer</h3>
+          <p>Dry-run, package opt-out, timestamped backups and no broad destructive deletes.</p>
+        </article>
+
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8h18M7 6h.01"/><path d="m3 4 18 16"/></svg>
+          </span>
+          <h3>Offline docs &amp; site</h3>
+          <p>Vanilla HTML, CSS and JS. Open <code>site/index.html</code> straight from disk.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section wrap" id="themes">
+      <div class="section-head">
+        <p class="eyebrow">Palettes</p>
+        <h2>Three moods. Instant switching.</h2>
+        <p>Pick a palette to preview it on this page. The same colors drive GTK, polybar and rofi on the desktop.</p>
+      </div>
+
+      <div class="theme-grid">
+        <article class="theme-card" aria-labelledby="theme-nord">
+          <div class="theme-strip strip-nord" aria-hidden="true">
+            <span class="strip-panel"></span>
+          </div>
+          <div class="theme-card-head">
+            <h3 id="theme-nord">Nord Frost</h3>
+            <span class="tag">default</span>
+          </div>
+          <p>Cool polar blues and quiet grays. The calm, classic xfrost look.</p>
+          <div class="swatches" aria-hidden="true">
+            <span style="background:#2e3440"></span>
+            <span style="background:#4c566a"></span>
+            <span style="background:#88c0d0"></span>
+            <span style="background:#81a1c1"></span>
+            <span style="background:#bf616a"></span>
+          </div>
+          <button class="btn small" type="button" data-theme-set="nord-frost" aria-pressed="true">Preview Nord Frost</button>
+        </article>
+
+        <article class="theme-card" aria-labelledby="theme-catppuccin">
+          <div class="theme-strip strip-catppuccin" aria-hidden="true">
+            <span class="strip-panel"></span>
+          </div>
+          <div class="theme-card-head">
+            <h3 id="theme-catppuccin">Catppuccin Mocha</h3>
+            <span class="tag">soft</span>
+          </div>
+          <p>Warm violet shadows with pastel blue and lavender accents.</p>
+          <div class="swatches" aria-hidden="true">
+            <span style="background:#1e1e2e"></span>
+            <span style="background:#6c7086"></span>
+            <span style="background:#89b4fa"></span>
+            <span style="background:#b4befe"></span>
+            <span style="background:#f38ba8"></span>
+          </div>
+          <button class="btn small" type="button" data-theme-set="catppuccin-mocha" aria-pressed="false">Preview Catppuccin</button>
+        </article>
+
+        <article class="theme-card" aria-labelledby="theme-tokyo">
+          <div class="theme-strip strip-tokyo" aria-hidden="true">
+            <span class="strip-panel"></span>
+          </div>
+          <div class="theme-card-head">
+            <h3 id="theme-tokyo">Tokyo Night</h3>
+            <span class="tag">cool</span>
+          </div>
+          <p>Deep indigo nights with electric blue and cyan highlights.</p>
+          <div class="swatches" aria-hidden="true">
+            <span style="background:#1a1b26"></span>
+            <span style="background:#565f89"></span>
+            <span style="background:#7aa2f7"></span>
+            <span style="background:#7dcfff"></span>
+            <span style="background:#f7768e"></span>
+          </div>
+          <button class="btn small" type="button" data-theme-set="tokyo-night" aria-pressed="false">Preview Tokyo Night</button>
+        </article>
+      </div>
+      <p class="preview-note">Preview theme: <strong data-theme-label>nord-frost</strong> · this only changes the website, not your desktop.</p>
+    </section>
+
+    <section class="section wrap" id="keybinds">
+      <div class="section-head">
+        <p class="eyebrow">Keyboard-first</p>
+        <h2>Everything within reach.</h2>
+        <p>Shortcuts are installed through xfconf and take effect immediately. Your previous shortcut dump is backed up first.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="keys">
+          <caption class="sr-only">xfrost keyboard shortcuts</caption>
+          <thead>
+            <tr><th scope="col">Shortcut</th><th scope="col">Action</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><kbd>Super</kbd> + <kbd>T</kbd></td><td><code>xfrost-theme next</code></td></tr>
+            <tr><td><kbd>Super</kbd> + <kbd>W</kbd></td><td><code>xfrost-wall next</code></td></tr>
+            <tr><td><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd></td><td><code>xfrost-wall random</code></td></tr>
+            <tr><td><kbd>Super</kbd> + <kbd>D</kbd></td><td><code>rofi -show drun</code></td></tr>
+            <tr><td><kbd>Super</kbd> + <kbd>Return</kbd></td><td><code>exo-open --launch TerminalEmulator</code></td></tr>
+            <tr><td><kbd>Super</kbd> + <kbd>B</kbd></td><td><code>xfrost-bar toggle</code></td></tr>
+            <tr><td><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></td><td><code>xfrost-picom restart</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section wrap" id="install">
+      <div class="section-head">
+        <p class="eyebrow">Get started</p>
+        <h2>One command, safely.</h2>
+        <p>Arch Linux, XFCE and an X11 session. The installer is idempotent, so you can run it again whenever you like.</p>
+      </div>
+
+      <div class="install-grid">
+        <div>
+          <ol class="steps">
+            <li>Clone the repository into a directory you own.</li>
+            <li>Run the installer. It installs packages, backs up existing configs, links the CLIs and starts the desktop pieces.</li>
+            <li>Use the Super-key shortcuts, or run <code>xfrost-doctor</code> to verify everything.</li>
+          </ol>
+
+          <div class="codebox">
+            <pre><code id="install-command">git clone https://github.com/xfrost/xfrost.git
+cd xfrost
+./install.sh</code></pre>
+            <button class="copy-btn" type="button" data-copy="#install-command">Copy</button>
+          </div>
+          <p class="preview-note">
+            Prefer to manage dependencies yourself?
+            <code>./install.sh --no-packages</code> · preview changes with <code>--dry-run</code>.
+          </p>
+        </div>
+
+        <div class="side-stack">
+          <div class="card">
+            <h3>Dependencies</h3>
+            <p>Installed with pacman unless you pass <code>--no-packages</code>:</p>
+            <code>picom polybar rofi xfce4-settings xfconf xorg-xprop xorg-xrandr feh curl ca-certificates</code>
+          </div>
+          <div class="card">
+            <h3>Installed where</h3>
+            <p>Configs in <code>~/.config/xfrost</code>, CLIs in <code>~/.local/bin</code>, state and backups in <code>~/.local/state/xfrost</code>, wallpaper cache in <code>~/.cache/xfrost</code>.</p>
+          </div>
+          <div class="card">
+            <h3>Need to roll back?</h3>
+            <p>Every overwritten config is kept under a timestamped backup directory. The README walks through a full rollback, including re-enabling xfwm4 compositing.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section wrap" id="help">
+      <div class="section-head">
+        <p class="eyebrow">Safety &amp; troubleshooting</p>
+        <h2>If something looks wrong.</h2>
+        <p>xfrost never leaves you without a compositor. Here are the fastest recovery paths.</p>
+      </div>
+
+      <div class="cards">
+        <article class="card">
+          <h3>Black screen after compositor changes</h3>
+          <p>Stop picom and restore xfwm4's compositor immediately.</p>
+          <code>xfrost-picom stop
+xfconf-query -c xfwm4 -p /general/use_compositing --create -t bool -s true</code>
+        </article>
+
+        <article class="card">
+          <h3>picom keeps exiting</h3>
+          <p>Read the watchdog log, then try the more conservative XRender backend.</p>
+          <code>tail -n 50 ~/.local/state/xfrost/logs/picom-wrapper.log
+# in picom.conf: backend = "xrender";</code>
+        </article>
+
+        <article class="card">
+          <h3>Bar or theme issues</h3>
+          <p>Fall back to xfce4-panel, then run the doctor for a full report with fixes.</p>
+          <code>xfrost-bar fallback
+xfrost-doctor</code>
+        </article>
+      </div>
+
+      <aside class="safety safety-bottom">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">
+          <path d="M12 3 4.5 6v5.5c0 4.6 3.2 8 7.5 9.5 4.3-1.5 7.5-4.9 7.5-9.5V6L12 3Z"/>
+          <path d="M12 8v5m0 3h.01"/>
+        </svg>
+        <p>
+          <strong>The rule:</strong> xfwm4 compositing stays off while picom runs.
+          xfrost disables it before starting picom and restores it automatically if picom crashes.
+        </p>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner wrap">
+      <p>xfrost · MIT licensed · 2026 · built for Arch Linux + XFCE on X11</p>
+      <p><a href="#top">Back to top ↑</a></p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# tokyo-night wallpaper. Downloaded on first apply and cached under
+# ${XDG_CACHE_HOME:-$HOME/.cache}/xfrost/wallpapers/.
+# Source: Unsplash (free to use under the Unsplash License).
+https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=2560&q=80

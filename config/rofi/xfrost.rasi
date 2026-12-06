@@ -1,0 +1,117 @@
+/* ==========================================================================
+ * xfrost rofi theme
+ * ==========================================================================
+ * The first block defines theme variables. scripts/apply-rofi.sh rewrites
+ * colors.rasi (imported below) when you switch themes; this file stays stable.
+ * ========================================================================== */
+
+@import "colors.rasi"
+
+* {
+    font: "Sans 10";
+    background-color: transparent;
+    text-color: @fg;
+}
+
+window {
+    background-color: @bg;
+    border: 2px;
+    border-color: @muted;
+    border-radius: 14px;
+    padding: 18px;
+    width: 42%;
+}
+
+mainbox {
+    background-color: transparent;
+    children: [ inputbar, listview ];
+    spacing: 10px;
+}
+
+inputbar {
+    background-color: @bg;
+    children: [ prompt, entry ];
+    padding: 8px 12px;
+    border-radius: 10px;
+    spacing: 8px;
+}
+
+prompt {
+    text-color: @accent;
+    padding: 0 4px;
+}
+
+entry {
+    text-color: @fg;
+    placeholder: "Search…";
+    placeholder-color: @muted;
+    cursor: text;
+}
+
+listview {
+    background-color: transparent;
+    lines: 10;
+    columns: 1;
+    spacing: 4px;
+    scrollbar: false;
+    fixed-height: false;
+    dynamic: true;
+}
+
+element {
+    background-color: transparent;
+    text-color: @fg;
+    padding: 7px 10px;
+    border-radius: 9px;
+    spacing: 10px;
+}
+
+element selected {
+    background-color: @accent;
+    text-color: @bg;
+}
+
+element-text {
+    background-color: transparent;
+    text-color: inherit;
+    vertical-align: 0.5;
+}
+
+element-icon {
+    background-color: transparent;
+    size: 1.1em;
+    vertical-align: 0.5;
+}
+
+element normal urgent {
+    text-color: @accent;
+}
+
+element selected urgent {
+    background-color: @accent;
+    text-color: @bg;
+}
+
+scrollbar {
+    width: 4px;
+    handle-color: @muted;
+    handle-width: 4px;
+    border-radius: 4px;
+}
+
+mode-switcher {
+    background-color: transparent;
+    spacing: 6px;
+}
+
+button {
+    background-color: @bg;
+    text-color: @muted;
+    padding: 5px 12px;
+    border-radius: 8px;
+}
+
+button selected {
+    background-color: @accent;
+    text-color: @bg;
+}

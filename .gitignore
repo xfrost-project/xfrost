@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------------------
+# xfrost .gitignore
+# xfrost is a pure-text project: Bash, INI, CSS, HTML and JS only.
+# Never commit wallpapers, fonts, archives or other binaries.
+# ---------------------------------------------------------------------------
+
+# Runtime logs and state created when scripts are run from the checkout
+*.log
+*.pid
+*.tmp
+/.cache/
+/.state/
+/backups/
+
+# Downloaded wallpapers (normally cached under XDG_CACHE_HOME, not here)
+/wallpapers/
+
+# Editor / IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Editor and patch backups
+*.bak
+*.orig
+*.rej
+\#*\#
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local secrets / environment overrides
+.env
+.env.*
+!.env.example

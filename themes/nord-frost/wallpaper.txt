@@ -1,0 +1,4 @@
+# nord-frost wallpaper. Downloaded on first apply and cached under
+# ${XDG_CACHE_HOME:-$HOME/.cache}/xfrost/wallpapers/.
+# Source: Unsplash (free to use under the Unsplash License).
+https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=2560&q=80

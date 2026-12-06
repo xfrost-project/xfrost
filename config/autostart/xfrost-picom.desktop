@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=xfrost Picom (Safe)
+Comment=Start picom with xfrost watchdog
+Exec=sh -lc "exec \"$HOME/.local/bin/xfrost-picom\" start --daemon"
+TryExec=sh
+Terminal=false
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=XFCE;
+NoDisplay=false

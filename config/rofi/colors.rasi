@@ -1,0 +1,11 @@
+/*
+ * xfrost rofi palette (managed by scripts/apply-rofi.sh).
+ * Colors use CSS-style #RRGGBBAA; rofi accepts 8-digit hex.
+ */
+
+* {
+    bg: #2E3440EE;
+    fg: #D8DEE9FF;
+    accent: #88C0D0FF;
+    muted: #4C566AFF;
+}

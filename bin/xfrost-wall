@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+#
+# xfrost-wall -- wallpaper switcher.
+#
+# Wallpapers are URLs or local paths from assets/wallpapers.txt. URLs are
+# downloaded once into the XDG cache and then reused. Applying uses all XFCE
+# backdrop properties, so multi-monitor and multi-workspace setups work.
+set -euo pipefail
+
+SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SELF_DIR="$(dirname -- "$SELF")"
+LIB=""
+for candidate in "${XDG_CONFIG_HOME:-$HOME/.config}/xfrost/scripts/lib.sh" \
+    "${SELF_DIR}/../scripts/lib.sh"; do
+    if [[ -f "$candidate" ]]; then
+        LIB="$candidate"
+        break
+    fi
+done
+[[ -n "$LIB" ]] || {
+    printf 'xfrost: cannot locate scripts/lib.sh\n' >&2
+    exit 1
+}
+# shellcheck disable=SC1090
+source "$LIB"
+
+STATE_DIR="$(xfrost_state_dir)"
+INDEX_FILE="${STATE_DIR}/wallpaper-index"
+CURRENT_FILE="${STATE_DIR}/current-wallpaper"
+WALLPAPER_LIST="$(xfrost_assets_dir)/wallpapers.txt"
+
+WALLPAPERS=()
+
+usage() {
+    cat <<'EOF'
+Usage: xfrost-wall <command> [--force]
+
+Commands:
+  next                  Apply the next wallpaper in assets/wallpapers.txt
+  prev                  Apply the previous wallpaper
+  random                Apply a random wallpaper
+  apply <url-or-path>   Apply a specific URL or local image file
+  current               Print the current wallpaper path/URL
+  list                  List the configured wallpapers
+
+Options:
+  --force               Re-download a URL even if it is already cached
+EOF
+}
+
+load_wallpapers() {
+    local line
+    WALLPAPERS=()
+    [[ -f "$WALLPAPER_LIST" ]] || die "wallpaper list not found: $WALLPAPER_LIST"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        line="${line#"${line%%[![:space:]]*}"}"
+        line="${line%"${line##*[![:space:]]}"}"
+        if [[ -z "$line" || "$line" == \#* ]]; then
+            continue
+        fi
+        WALLPAPERS+=("$line")
+    done <"$WALLPAPER_LIST"
+
+    ((${#WALLPAPERS[@]} > 0)) || die "no wallpapers configured in $WALLPAPER_LIST"
+}
+
+read_index() {
+    local value
+    if [[ -f "$INDEX_FILE" ]]; then
+        value="$(tr -cd '0-9' <"$INDEX_FILE" || true)"
+        if [[ -n "$value" ]]; then
+            printf '%s\n' "$value"
+            return 0
+        fi
+    fi
+    printf '%s\n' "-1"
+}
+
+apply_target() {
+    local target="$1"
+    local force="$2"
+    local resolved=""
+
+    if [[ "$target" =~ ^https?:// ]]; then
+        local cache_name cache_file
+        cache_name="$(wallpaper_cache_filename "$target")"
+        cache_file="$(xfrost_cache_dir)/wallpapers/${cache_name}"
+        download_file "$target" "$cache_file" "$force"
+        resolved="$cache_file"
+    else
+        [[ -f "$target" ]] || die "wallpaper file not found: $target"
+        resolved="$(readlink -f -- "$target")"
+    fi
+
+    [[ -s "$resolved" ]] || die "wallpaper file is missing or empty: $resolved"
+    set_xfce_wallpaper "$resolved"
+    ensure_dir "$STATE_DIR"
+    printf '%s\n' "$resolved" >"$CURRENT_FILE"
+
+    # Keep the index in sync when the applied target came from the list.
+    local i
+    for i in "${!WALLPAPERS[@]}"; do
+        if [[ "${WALLPAPERS[$i]}" == "$target" ]]; then
+            printf '%s\n' "$i" >"$INDEX_FILE"
+            break
+        fi
+    done
+    log_success "current wallpaper: $resolved"
+}
+
+apply_index() {
+    local index="$1"
+    local force="$2"
+    local count="${#WALLPAPERS[@]}"
+    index=$(((index % count + count) % count))
+    apply_target "${WALLPAPERS[$index]}" "$force"
+    printf '%s\n' "$index" >"$INDEX_FILE"
+}
+
+main() {
+    local command="${1:-}"
+    if [[ "$command" == "-h" || "$command" == "--help" || "$command" == "help" ]]; then
+        usage
+        exit 0
+    fi
+    [[ -n "$command" ]] || {
+        usage
+        exit 1
+    }
+    shift || true
+
+    local force=0
+    local args=()
+    local arg
+    for arg in "$@"; do
+        case "$arg" in
+            --force) force=1 ;;
+            -h | --help) usage; exit 0 ;;
+            --*) die "unknown option: $arg (see --help)" ;;
+            *) args+=("$arg") ;;
+        esac
+    done
+
+    load_wallpapers
+
+    case "$command" in
+        list)
+            local i
+            for i in "${!WALLPAPERS[@]}"; do
+                printf '%2d) %s\n' "$((i + 1))" "${WALLPAPERS[$i]}"
+            done
+            ;;
+        current)
+            if [[ -s "$CURRENT_FILE" ]]; then
+                cat "$CURRENT_FILE"
+            else
+                printf 'none\n'
+            fi
+            ;;
+        next)
+            ((${#args[@]} == 0)) || die "'next' takes no arguments"
+            apply_index "$(($(read_index) + 1))" "$force"
+            ;;
+        prev)
+            ((${#args[@]} == 0)) || die "'prev' takes no arguments"
+            local idx
+            idx="$(read_index)"
+            if [[ "$idx" == "-1" ]]; then
+                apply_index "$((${#WALLPAPERS[@]} - 1))" "$force"
+            else
+                apply_index "$((idx - 1))" "$force"
+            fi
+            ;;
+        random)
+            ((${#args[@]} == 0)) || die "'random' takes no arguments"
+            apply_index "$((RANDOM % ${#WALLPAPERS[@]}))" "$force"
+            ;;
+        apply)
+            ((${#args[@]} == 1)) || die "usage: xfrost-wall apply <url-or-path>"
+            apply_target "${args[0]}" "$force"
+            ;;
+        *)
+            die "unknown command: $command (see --help)"
+            ;;
+    esac
+}
+
+main "$@"

@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+#
+# xfrost-doctor -- diagnostic checks with actionable fixes.
+#
+# Exit status: 0 when there are no FAIL results, 1 when there are (unless
+# --no-fail is passed).
+set -euo pipefail
+
+SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SELF_DIR="$(dirname -- "$SELF")"
+LIB=""
+for candidate in "${XDG_CONFIG_HOME:-$HOME/.config}/xfrost/scripts/lib.sh" \
+    "${SELF_DIR}/../scripts/lib.sh"; do
+    if [[ -f "$candidate" ]]; then
+        LIB="$candidate"
+        break
+    fi
+done
+[[ -n "$LIB" ]] || {
+    printf 'xfrost: cannot locate scripts/lib.sh\n' >&2
+    exit 1
+}
+# shellcheck disable=SC1090
+source "$LIB"
+
+PASS_COUNT=0
+WARN_COUNT=0
+FAIL_COUNT=0
+
+usage() {
+    cat <<'EOF'
+Usage: xfrost-doctor [--no-fail]
+
+Runs diagnostics and prints PASS/WARN/FAIL for each check, plus a fix command
+for every WARN or FAIL.
+
+Options:
+  --no-fail   Always exit 0, even when FAIL results are present
+EOF
+}
+
+report() {
+    local level="$1"
+    local label="$2"
+    local fix="${3:-}"
+
+    case "$level" in
+        PASS) PASS_COUNT=$((PASS_COUNT + 1)); printf '%s  PASS  %s\n' "${XFROST_C_OK}${XFROST_C_RESET}" "$label" ;;
+        WARN) WARN_COUNT=$((WARN_COUNT + 1)); printf '%s  WARN  %s\n' "${XFROST_C_WARN}${XFROST_C_RESET}" "$label" ;;
+        FAIL) FAIL_COUNT=$((FAIL_COUNT + 1)); printf '%s  FAIL  %s\n' "${XFROST_C_ERR}${XFROST_C_RESET}" "$label" ;;
+        *) die "report(): unknown level $level" ;;
+    esac
+
+    if [[ -n "$fix" ]]; then
+        printf '        fix: %s\n' "$fix"
+    fi
+}
+
+main() {
+    local no_fail=0
+
+    while (($# > 0)); do
+        case "$1" in
+            --no-fail) no_fail=1; shift ;;
+            -h | --help) usage; exit 0 ;;
+            *) die "unknown option: $1 (see --help)" ;;
+        esac
+    done
+
+    local root config_dir state_dir cache_dir log_dir
+    root="$(xfrost_root_dir)"
+    config_dir="$(xfrost_config_dir)"
+    state_dir="$(xfrost_state_dir)"
+    cache_dir="$(xfrost_cache_dir)"
+    log_dir="$(xfrost_log_dir)"
+
+    printf 'xfrost doctor\n'
+    printf '  project root: %s\n' "$root"
+    printf '  state dir:    %s\n' "$state_dir"
+    printf '  cache dir:    %s\n' "$cache_dir"
+    printf '\n'
+
+    # --- OS / session -------------------------------------------------------
+    if [[ -f /etc/arch-release ]] || grep -q '^ID=arch' /etc/os-release 2>/dev/null; then
+        report PASS "Arch Linux detected"
+    else
+        report FAIL "not running Arch Linux" "xfrost targets Arch; run './install.sh --dry-run' to inspect actions on other systems"
+    fi
+
+    if is_x11; then
+        report PASS "X11 session detected (DISPLAY=${DISPLAY:-unset})"
+    else
+        report FAIL "no X11 session (DISPLAY=${DISPLAY:-unset}, XDG_SESSION_TYPE=${XDG_SESSION_TYPE:-unset})" "log out and choose an XFCE/X11 session; xfrost does not support Wayland"
+    fi
+
+    if pgrep -x xfwm4 >/dev/null 2>&1 || pgrep -x xfce4-session >/dev/null 2>&1; then
+        report PASS "XFCE desktop detected"
+    else
+        report WARN "XFCE does not appear to be running" "start an XFCE session (or run xfwm4 --replace in an X11 session)"
+    fi
+
+    # --- Required commands --------------------------------------------------
+    local cmd
+    for cmd in picom xfconf-query curl; do
+        if have_cmd "$cmd"; then
+            report PASS "command available: $cmd"
+        else
+            report FAIL "command missing: $cmd" "sudo pacman -S --needed $cmd"
+        fi
+    done
+    for cmd in polybar rofi feh; do
+        if have_cmd "$cmd"; then
+            report PASS "command available: $cmd"
+        else
+            report WARN "optional command missing: $cmd" "sudo pacman -S --needed $cmd"
+        fi
+    done
+
+    case ":${PATH}:" in
+        *":${HOME}/.local/bin:"*)
+            report PASS "~/.local/bin is in PATH"
+            ;;
+        *)
+            report WARN "~/.local/bin is not in PATH (the xfrost-* commands may not resolve)" "add 'export PATH=\"\$HOME/.local/bin:\$PATH\"' to your shell profile, then reopen the terminal"
+            ;;
+    esac
+
+    # --- Compositor ---------------------------------------------------------
+    local picom_running=0 compositing="" picom_conf
+    if pgrep -x picom >/dev/null 2>&1; then
+        picom_running=1
+    fi
+    compositing="$(xfwm_compositing_get || true)"
+    picom_conf="${config_dir}/picom/picom.conf"
+
+    if [[ -z "$compositing" ]]; then
+        report WARN "xfwm4 compositing state unavailable" "run: xfconf-query -c xfwm4 -p /general/use_compositing"
+    elif ((picom_running == 1)); then
+        if [[ "$compositing" == "false" ]]; then
+            report PASS "picom is running and xfwm4 compositing is disabled (correct)"
+        else
+            report FAIL "picom is running while xfwm4 compositing is enabled (conflict risk)" "xfrost-picom restart"
+        fi
+    else
+        if [[ "$compositing" == "true" ]]; then
+            report PASS "picom is not running; xfwm4 compositing is enabled (safe fallback)"
+        else
+            report WARN "picom is not running and xfwm4 compositing is disabled (no compositor)" "xfrost-picom start --daemon (or enable xfwm4 compositing)"
+        fi
+    fi
+
+    if ((picom_running == 1)); then
+        report PASS "picom is running"
+    else
+        report WARN "picom is not running" "xfrost-picom start --daemon"
+    fi
+
+    if [[ -s "$picom_conf" ]] && grep -q '^[[:space:]]*backend[[:space:]]*=' "$picom_conf"; then
+        report PASS "picom config looks valid: $picom_conf"
+    elif [[ -f "$picom_conf" ]]; then
+        report WARN "picom config exists but has no backend setting: $picom_conf" "reinstall xfrost or add 'backend = \"glx\";' to the config"
+    else
+        report FAIL "picom config missing: $picom_conf" "./install.sh --no-packages"
+    fi
+
+    # --- Bar ----------------------------------------------------------------
+    if pgrep -x polybar >/dev/null 2>&1; then
+        report PASS "polybar is running"
+    elif pgrep -x xfce4-panel >/dev/null 2>&1; then
+        report WARN "polybar is not running; xfce4-panel fallback is active" "xfrost-bar start"
+    else
+        report WARN "no bar is running" "xfrost-bar start"
+    fi
+
+    # --- Rofi ---------------------------------------------------------------
+    local user_rofi="${XDG_CONFIG_HOME:-$HOME/.config}/rofi"
+    if [[ -f "${config_dir}/rofi/config.rasi" && -f "${config_dir}/rofi/xfrost.rasi" ]]; then
+        report PASS "rofi theme files present: ${config_dir}/rofi"
+    else
+        report WARN "rofi theme files missing" "./install.sh --no-packages"
+    fi
+    if [[ -e "${user_rofi}/config.rasi" ]]; then
+        report PASS "rofi user config present: ${user_rofi}/config.rasi"
+    else
+        report WARN "rofi user config missing (plain 'rofi -show drun' will use defaults)" "./install.sh --no-packages"
+    fi
+
+    # --- Wallpaper ----------------------------------------------------------
+    local current_wallpaper="" wallpaper_ok=0
+    if [[ -s "${state_dir}/current-wallpaper" ]]; then
+        current_wallpaper="$(cat "${state_dir}/current-wallpaper")"
+        if [[ -s "$current_wallpaper" ]]; then
+            wallpaper_ok=1
+        fi
+    fi
+    if ((wallpaper_ok == 1)); then
+        report PASS "wallpaper is set: $current_wallpaper"
+    elif [[ -n "$current_wallpaper" ]]; then
+        report WARN "wallpaper file recorded but missing: $current_wallpaper" "xfrost-wall next"
+    else
+        report WARN "no wallpaper has been applied yet" "xfrost-wall next"
+    fi
+    if [[ -d "${cache_dir}/wallpapers" ]]; then
+        report PASS "wallpaper cache present: ${cache_dir}/wallpapers"
+    else
+        report WARN "wallpaper cache is empty" "xfrost-wall next (downloads the first wallpaper)"
+    fi
+
+    # --- Keybinds -----------------------------------------------------------
+    if ! have_cmd xfconf-query; then
+        report WARN "cannot verify keybinds (xfconf-query missing)" "sudo pacman -S --needed xfconf"
+    elif ! is_x11; then
+        report WARN "cannot verify keybinds outside an X11 session" "run xfrost-doctor inside XFCE/X11"
+    else
+        local found=0 key value
+        for key in '<Super>t' '<Super>d' '<Super>b'; do
+            value="$(xfconf-query -c xfce4-keyboard-shortcuts -p "/commands/custom/${key}" 2>/dev/null || true)"
+            if [[ -n "$value" ]]; then
+                found=$((found + 1))
+            fi
+        done
+        if ((found == 3)); then
+            report PASS "keybinds present (spot-checked 3)"
+        elif ((found > 0)); then
+            report WARN "only $found/3 spot-checked keybinds present" "~/.config/xfrost/scripts/setup-keybinds.sh"
+        else
+            report WARN "xfrost keybinds not found" "~/.config/xfrost/scripts/setup-keybinds.sh"
+        fi
+    fi
+
+    # --- Autostart ----------------------------------------------------------
+    local autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/xfrost-picom.desktop"
+    if [[ -f "$autostart" ]]; then
+        report PASS "picom autostart entry present: $autostart"
+    else
+        report WARN "picom autostart entry missing" "./install.sh --no-packages (or copy config/autostart/xfrost-picom.desktop to ${XDG_CONFIG_HOME:-$HOME/.config}/autostart/)"
+    fi
+
+    printf '\n'
+    printf 'summary: %d passed, %d warnings, %d failures\n' "$PASS_COUNT" "$WARN_COUNT" "$FAIL_COUNT"
+    printf 'logs:    %s\n' "$log_dir"
+
+    if ((FAIL_COUNT > 0)); then
+        if ((no_fail == 1)); then
+            return 0
+        fi
+        return 1
+    fi
+    return 0
+}
+
+main "$@"

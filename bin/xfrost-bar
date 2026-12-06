@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+#
+# xfrost-bar -- control the XFCE bar.
+#
+# Primary mode is polybar. The xfce4-panel is the fallback (and is restored
+# whenever polybar is unavailable). Mode is recorded in the xfrost state dir
+# so theme changes know whether to restart polybar.
+set -euo pipefail
+
+SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SELF_DIR="$(dirname -- "$SELF")"
+LIB=""
+for candidate in "${XDG_CONFIG_HOME:-$HOME/.config}/xfrost/scripts/lib.sh" \
+    "${SELF_DIR}/../scripts/lib.sh"; do
+    if [[ -f "$candidate" ]]; then
+        LIB="$candidate"
+        break
+    fi
+done
+[[ -n "$LIB" ]] || {
+    printf 'xfrost: cannot locate scripts/lib.sh\n' >&2
+    exit 1
+}
+# shellcheck disable=SC1090
+source "$LIB"
+
+STATE_DIR="$(xfrost_state_dir)"
+MODE_FILE="${STATE_DIR}/bar-mode"
+PIDS_FILE="${STATE_DIR}/polybar.pids"
+LAUNCH_SCRIPT="$(xfrost_config_dir)/polybar/launch.sh"
+
+usage() {
+    cat <<'EOF'
+Usage: xfrost-bar <command>
+
+Commands:
+  start      Start polybar (falls back to xfce4-panel if unavailable)
+  stop       Stop the active bar (polybar and xfce4-panel)
+  restart    Restart the active bar
+  toggle     Switch between polybar and xfce4-panel
+  status     Show which bar is active
+  fallback   Stop polybar and restore xfce4-panel
+
+polybar is started through config/polybar/launch.sh on every monitor.
+EOF
+}
+
+mode() {
+    [[ -f "$MODE_FILE" ]] || return 0
+    tr -d '[:space:]' <"$MODE_FILE"
+}
+
+set_mode() {
+    ensure_dir "$STATE_DIR"
+    printf '%s\n' "$1" >"$MODE_FILE"
+}
+
+polybar_running() {
+    pgrep -x polybar >/dev/null 2>&1
+}
+
+panel_running() {
+    pgrep -x xfce4-panel >/dev/null 2>&1
+}
+
+stop_managed_polybar() {
+    local stopped=0 pid
+
+    if [[ -f "$PIDS_FILE" ]]; then
+        while IFS= read -r pid; do
+            [[ "$pid" =~ ^[0-9]+$ ]] || continue
+            if [[ "$(cat "/proc/${pid}/comm" 2>/dev/null || true)" == "polybar" ]]; then
+                kill -TERM "$pid" 2>/dev/null || true
+                stopped=1
+            fi
+        done <"$PIDS_FILE"
+
+        local i
+        for i in {1..40}; do
+            local alive=0
+            while IFS= read -r pid; do
+                [[ "$pid" =~ ^[0-9]+$ ]] || continue
+                if kill -0 "$pid" 2>/dev/null; then
+                    alive=1
+                fi
+            done <"$PIDS_FILE"
+            if ((alive == 0)); then
+                break
+            fi
+            sleep 0.1
+        done
+        while IFS= read -r pid; do
+            [[ "$pid" =~ ^[0-9]+$ ]] || continue
+            if [[ "$(cat "/proc/${pid}/comm" 2>/dev/null || true)" == "polybar" ]]; then
+                kill -KILL "$pid" 2>/dev/null || true
+            fi
+        done <"$PIDS_FILE"
+    elif [[ "$(mode)" == "polybar" ]] && polybar_running; then
+        # We lost the pid list but xfrost was in polybar mode; assume those
+        # bars belong to xfrost. This is the only broad stop we perform.
+        log_warn "polybar pid list missing; stopping polybar because xfrost mode is 'polybar'"
+        pkill -TERM -x polybar 2>/dev/null || true
+        stopped=1
+    fi
+
+    rm -f -- "$PIDS_FILE"
+    if ((stopped == 1)); then
+        log_info "stopped polybar"
+    fi
+    return 0
+}
+
+stop_panel() {
+    if panel_running; then
+        if have_cmd xfce4-panel; then
+            xfce4-panel --quit >/dev/null 2>&1 || pkill -TERM -x xfce4-panel 2>/dev/null || true
+        else
+            pkill -TERM -x xfce4-panel 2>/dev/null || true
+        fi
+        local i
+        for i in {1..30}; do
+            if ! panel_running; then
+                break
+            fi
+            sleep 0.1
+        done
+        if panel_running; then
+            log_warn "xfce4-panel is still running after a quit request; leaving it alone"
+        else
+            log_info "stopped xfce4-panel"
+        fi
+    fi
+}
+
+# Stop xfrost-managed polybar instances and, when the user explicitly asks to
+# stop/replace the bar, any untracked instance that would otherwise duplicate
+# it (for example after the state directory was cleared).
+stop_polybar_processes() {
+    stop_managed_polybar
+    if polybar_running; then
+        log_warn "stopping remaining polybar instance(s) not tracked by xfrost"
+        pkill -TERM -x polybar 2>/dev/null || true
+        local i
+        for i in {1..30}; do
+            if ! polybar_running; then
+                break
+            fi
+            sleep 0.1
+        done
+        if polybar_running; then
+            pkill -KILL -x polybar 2>/dev/null || true
+        fi
+    fi
+}
+
+start_panel() {
+    if panel_running; then
+        log_info "xfce4-panel is already running"
+        return 0
+    fi
+    have_cmd xfce4-panel || die "xfce4-panel is not installed; install xfce4-panel or use polybar"
+
+    setsid xfce4-panel >/dev/null 2>&1 &
+    local i
+    for i in {1..30}; do
+        if panel_running; then
+            break
+        fi
+        sleep 0.1
+    done
+    panel_running || die "xfce4-panel failed to start; run 'xfce4-panel' manually to see the error"
+    log_success "xfce4-panel started"
+}
+
+start_polybar() {
+    have_cmd polybar || return 1
+    [[ -f "$LAUNCH_SCRIPT" ]] || {
+        log_warn "polybar launch script missing: $LAUNCH_SCRIPT"
+        return 1
+    }
+    [[ -f "$(xfrost_config_dir)/polybar/config.ini" ]] || {
+        log_warn "polybar config missing: $(xfrost_config_dir)/polybar/config.ini"
+        return 1
+    }
+
+    if [[ -x "$LAUNCH_SCRIPT" ]]; then
+        "$LAUNCH_SCRIPT" || return 1
+    else
+        bash "$LAUNCH_SCRIPT" || return 1
+    fi
+
+    polybar_running
+}
+
+start_bar() {
+    local reset="${1:-0}"
+
+    if ((reset == 1)); then
+        stop_polybar_processes
+    fi
+
+    if ! have_cmd polybar; then
+        log_warn "polybar is not installed; using the xfce4-panel fallback (sudo pacman -S polybar)"
+        fallback_bar
+        return 0
+    fi
+
+    if polybar_running; then
+        # Either xfrost already started it, or an untracked instance is up.
+        # Adopt it instead of launching a duplicate, and hide the panel.
+        stop_panel
+        set_mode polybar
+        log_info "polybar is already running; adopted it and hid xfce4-panel"
+        return 0
+    fi
+
+    log_info "starting polybar"
+    if start_polybar; then
+        stop_panel
+        set_mode polybar
+        log_success "active bar: polybar"
+    else
+        log_warn "polybar did not start; falling back to xfce4-panel"
+        fallback_bar
+    fi
+}
+
+fallback_bar() {
+    stop_polybar_processes
+    start_panel
+    set_mode fallback
+    log_success "active bar: xfce4-panel (fallback)"
+}
+
+stop_bar() {
+    stop_polybar_processes
+    stop_panel
+    set_mode none
+    log_success "all xfrost-managed bars stopped"
+}
+
+toggle_bar() {
+    if polybar_running; then
+        log_info "polybar is active; switching to xfce4-panel"
+        fallback_bar
+    else
+        log_info "polybar is not active; switching to polybar"
+        start_bar
+    fi
+}
+
+status_bar() {
+    local m
+    m="$(mode)"
+    printf 'xfrost-bar status\n'
+    printf '  mode:        %s\n' "${m:-unset}"
+    if polybar_running; then
+        printf '  polybar:     running (pids: %s)\n' "$(pgrep -x polybar | tr '\n' ' ' | sed 's/ $//')"
+    else
+        printf '  polybar:     stopped\n'
+    fi
+    if panel_running; then
+        printf '  xfce4-panel: running (pid: %s)\n' "$(pgrep -x xfce4-panel | head -n 1)"
+    else
+        printf '  xfce4-panel: stopped\n'
+    fi
+    printf '  polybar log: %s\n' "$(xfrost_log_dir)/polybar.log"
+}
+
+main() {
+    local command="${1:-}"
+
+    if [[ "$command" == "-h" || "$command" == "--help" ]]; then
+        usage
+        exit 0
+    fi
+    [[ -n "$command" ]] || {
+        usage
+        exit 1
+    }
+
+    case "$command" in
+        start)
+            shift || true
+            require_x11
+            start_bar "${1:-0}"
+            ;;
+        stop)
+            shift || true
+            require_x11
+            stop_bar
+            ;;
+        restart)
+            shift || true
+            require_x11
+            start_bar 1
+            ;;
+        toggle)
+            shift || true
+            require_x11
+            toggle_bar
+            ;;
+        status)
+            shift || true
+            status_bar
+            ;;
+        fallback)
+            shift || true
+            require_x11
+            fallback_bar
+            ;;
+        *)
+            die "unknown command: $command (see --help)"
+            ;;
+    esac
+}
+
+main "$@"

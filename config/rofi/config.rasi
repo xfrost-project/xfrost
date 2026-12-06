@@ -1,0 +1,27 @@
+/* ==========================================================================
+ * xfrost rofi configuration
+ * ==========================================================================
+ * Installed as ~/.config/rofi/config.rasi together with xfrost.rasi and
+ * colors.rasi (via symlinks), so plain `rofi -show drun` uses the theme.
+ * ========================================================================== */
+
+configuration {
+    modi: "drun,run,window";
+    show-icons: true;
+    icon-theme: "Papirus-Dark";
+    font: "Sans 10";
+    terminal: "xfce4-terminal";
+    drun-display-format: "{name}";
+    drun-match-fields: "name,generic,exec,categories,keywords";
+    disable-history: false;
+    sorting-method: "fzf";
+    case-sensitive: false;
+    cycle: true;
+    scroll-method: 1;
+    kb-row-up: "Up,Control+k";
+    kb-row-down: "Down,Control+j";
+    kb-accept-entry: "Return,KP_Enter";
+    kb-cancel: "Escape,Super+Escape";
+}
+
+@theme "xfrost"
