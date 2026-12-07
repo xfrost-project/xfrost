@@ -1124,29 +1124,37 @@ kbd {
 }
 
 /* --- Animated cursor glow ------------------------------------------------ */
-/* A soft frosty halo that trails the native pointer. It is created by app.js
- * only for fine-pointer devices and is skipped for reduced-motion users, so
- * touch users and keyboard users keep the normal cursor. */
+/* A frosty ring and dot trail the native pointer. app.js only creates this
+ * for mouse-capable devices, so touch-only users keep the normal cursor. */
 .cursor-glow {
     position: fixed;
     top: 0;
     left: 0;
     z-index: 9999;
-    width: 28px;
-    height: 28px;
-    margin: -14px 0 0 -14px;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
     border-radius: 50%;
     pointer-events: none;
     opacity: 0;
-    background: radial-gradient(circle, var(--accent-soft) 0%, transparent 70%);
-    box-shadow: 0 0 26px 3px var(--accent-soft);
+    background: radial-gradient(circle, var(--accent-soft) 0%, transparent 68%);
+    box-shadow: 0 0 24px 2px var(--accent-soft);
     transition:
         opacity 0.25s ease,
         width 0.22s ease,
         height 0.22s ease,
         margin 0.22s ease;
     will-change: transform;
-    mix-blend-mode: screen;
+}
+
+.cursor-glow::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px dashed var(--accent);
+    border-radius: 50%;
+    opacity: 0.6;
+    animation: cursor-spin 9s linear infinite;
 }
 
 .cursor-glow::after {
@@ -1154,30 +1162,43 @@ kbd {
     position: absolute;
     top: 50%;
     left: 50%;
-    width: 5px;
-    height: 5px;
-    margin: -2.5px 0 0 -2.5px;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
     border-radius: 50%;
     background: var(--accent);
-    opacity: 0.85;
+    box-shadow: 0 0 10px var(--accent);
+    opacity: 1;
 }
 
 .cursor-glow.is-visible {
-    opacity: 0.75;
+    opacity: 0.9;
 }
 
 .cursor-glow.is-active {
-    width: 54px;
-    height: 54px;
-    margin: -27px 0 0 -27px;
-    opacity: 0.95;
-    box-shadow: 0 0 34px 6px var(--accent-soft);
+    width: 68px;
+    height: 68px;
+    margin: -34px 0 0 -34px;
+    opacity: 1;
+    box-shadow: 0 0 36px 6px var(--accent-soft);
+}
+
+.cursor-glow.is-active::before {
+    border-style: solid;
+    opacity: 0.85;
+    animation-duration: 3s;
 }
 
 .cursor-glow.is-pressed {
-    width: 18px;
-    height: 18px;
-    margin: -9px 0 0 -9px;
+    width: 24px;
+    height: 24px;
+    margin: -12px 0 0 -12px;
+}
+
+@keyframes cursor-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 /* --- Responsive ---------------------------------------------------------- */

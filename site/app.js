@@ -162,10 +162,12 @@
     }
 
     /* --- Animated cursor glow ------------------------------------------- */
-    var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
-    var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    var coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+    var hoverPointer = window.matchMedia("(hover: hover)").matches;
+    var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var touchOnly = coarsePointer && !hoverPointer;
 
-    if (finePointer.matches && !reducedMotion.matches) {
+    if (!touchOnly) {
         var glow = document.createElement("div");
         glow.className = "cursor-glow";
         glow.setAttribute("aria-hidden", "true");
@@ -177,10 +179,12 @@
         var currentY = 0;
         var frame = 0;
         var visible = false;
+        /* Reduced motion gets the ring without the trailing animation. */
+        var ease = reducedMotion ? 1 : 0.18;
 
         function drawGlow() {
-            currentX += (targetX - currentX) * 0.18;
-            currentY += (targetY - currentY) * 0.18;
+            currentX += (targetX - currentX) * ease;
+            currentY += (targetY - currentY) * ease;
             glow.style.transform =
                 "translate3d(" + currentX.toFixed(2) + "px, " +
                 currentY.toFixed(2) + "px, 0)";
