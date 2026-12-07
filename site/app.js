@@ -160,4 +160,76 @@
             setNavOpen(false);
         });
     }
+
+    /* --- Animated cursor glow ------------------------------------------- */
+    var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+    var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    if (finePointer.matches && !reducedMotion.matches) {
+        var glow = document.createElement("div");
+        glow.className = "cursor-glow";
+        glow.setAttribute("aria-hidden", "true");
+        document.body.appendChild(glow);
+
+        var targetX = 0;
+        var targetY = 0;
+        var currentX = 0;
+        var currentY = 0;
+        var frame = 0;
+        var visible = false;
+
+        function drawGlow() {
+            currentX += (targetX - currentX) * 0.18;
+            currentY += (targetY - currentY) * 0.18;
+            glow.style.transform =
+                "translate3d(" + currentX.toFixed(2) + "px, " +
+                currentY.toFixed(2) + "px, 0)";
+
+            if (Math.abs(targetX - currentX) > 0.1 ||
+                Math.abs(targetY - currentY) > 0.1) {
+                frame = window.requestAnimationFrame(drawGlow);
+            } else {
+                frame = 0;
+            }
+        }
+
+        function queueGlow() {
+            if (!frame) {
+                frame = window.requestAnimationFrame(drawGlow);
+            }
+        }
+
+        document.addEventListener("pointermove", function (event) {
+            targetX = event.clientX;
+            targetY = event.clientY;
+
+            if (!visible) {
+                visible = true;
+                currentX = targetX;
+                currentY = targetY;
+                glow.classList.add("is-visible");
+            }
+
+            var interactive = event.target instanceof Element
+                ? event.target.closest(
+                    "a, button, [role='button'], input, textarea, select, label"
+                )
+                : null;
+            glow.classList.toggle("is-active", Boolean(interactive));
+            queueGlow();
+        }, { passive: true });
+
+        document.addEventListener("pointerleave", function () {
+            visible = false;
+            glow.classList.remove("is-visible", "is-active", "is-pressed");
+        });
+
+        document.addEventListener("pointerdown", function () {
+            glow.classList.add("is-pressed");
+        });
+
+        document.addEventListener("pointerup", function () {
+            glow.classList.remove("is-pressed");
+        });
+    }
 })();

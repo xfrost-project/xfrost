@@ -62,7 +62,7 @@ The failure is logged to `~/.local/state/xfrost/logs/picom-wrapper.log`.
 ## Quick install
 
 ```bash
-git clone https://github.com/xfrost/xfrost.git xfrost
+git clone https://github.com/xfrost-project/xfrost.git xfrost
 cd xfrost
 ./install.sh
 ```

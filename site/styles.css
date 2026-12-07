@@ -118,6 +118,14 @@ a:hover {
     color: var(--text);
 }
 
+/* Make every clickable element feel clickable, including plain anchors and
+ * buttons that do not get a dedicated rule below. */
+a,
+button,
+[role="button"] {
+    cursor: pointer;
+}
+
 code,
 kbd,
 pre {
@@ -243,6 +251,20 @@ svg {
     color: var(--accent);
 }
 
+.nav-links .nav-github {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.nav-github span {
+    display: inline-block;
+    transition: transform 0.2s ease;
+}
+
+.nav-github:hover span {
+    transform: translate(2px, -2px);
+}
+
 .nav-toggle {
     display: none;
     padding: 0.4rem 0.8rem;
@@ -262,6 +284,12 @@ svg {
     gap: clamp(2rem, 5vw, 4rem);
     align-items: center;
     padding: clamp(3rem, 8vw, 6rem) 0 3rem;
+}
+
+/* Long unbreakable strings (the install command) must not widen the grid
+ * column on narrow screens. */
+.hero-copy {
+    min-width: 0;
 }
 
 .eyebrow {
@@ -326,6 +354,15 @@ svg {
     transform: translateY(-1px);
 }
 
+.btn .arrow {
+    display: inline-block;
+    transition: transform 0.2s ease;
+}
+
+.btn:hover .arrow {
+    transform: translate(2px, -2px);
+}
+
 .btn.primary {
     border-color: transparent;
     background: linear-gradient(135deg, var(--accent), var(--accent-2));
@@ -355,6 +392,7 @@ svg {
     align-items: center;
     gap: 0.75rem;
     width: 100%;
+    min-width: 0;
     max-width: 36rem;
     padding: 0.55rem 0.55rem 0.55rem 0.95rem;
     border: 1px solid var(--border);
@@ -366,6 +404,7 @@ svg {
 
 .install-cmd code {
     flex: 1;
+    min-width: 0;
     overflow-x: auto;
     color: var(--text-dim);
     font-size: 0.76rem;
@@ -927,6 +966,10 @@ kbd {
     align-items: start;
 }
 
+.install-grid > * {
+    min-width: 0;
+}
+
 .steps {
     display: grid;
     gap: 0.8rem;
@@ -1064,6 +1107,77 @@ kbd {
 
 .footer-inner p {
     margin: 0;
+}
+
+.footer-inner .dot {
+    margin: 0 0.4rem;
+    color: var(--muted);
+}
+
+.footer-inner a {
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.footer-inner a:hover {
+    text-decoration: underline;
+}
+
+/* --- Animated cursor glow ------------------------------------------------ */
+/* A soft frosty halo that trails the native pointer. It is created by app.js
+ * only for fine-pointer devices and is skipped for reduced-motion users, so
+ * touch users and keyboard users keep the normal cursor. */
+.cursor-glow {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 9999;
+    width: 28px;
+    height: 28px;
+    margin: -14px 0 0 -14px;
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle, var(--accent-soft) 0%, transparent 70%);
+    box-shadow: 0 0 26px 3px var(--accent-soft);
+    transition:
+        opacity 0.25s ease,
+        width 0.22s ease,
+        height 0.22s ease,
+        margin 0.22s ease;
+    will-change: transform;
+    mix-blend-mode: screen;
+}
+
+.cursor-glow::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 5px;
+    height: 5px;
+    margin: -2.5px 0 0 -2.5px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0.85;
+}
+
+.cursor-glow.is-visible {
+    opacity: 0.75;
+}
+
+.cursor-glow.is-active {
+    width: 54px;
+    height: 54px;
+    margin: -27px 0 0 -27px;
+    opacity: 0.95;
+    box-shadow: 0 0 34px 6px var(--accent-soft);
+}
+
+.cursor-glow.is-pressed {
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
 }
 
 /* --- Responsive ---------------------------------------------------------- */
