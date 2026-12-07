@@ -8,7 +8,7 @@ and three coordinated dark/cool themes with live switching.
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│  1  term           nord-frost          cpu 12%  mem 38%  09:41│
+│ 1  term           nord-frost         cpu 12%  mem 38%  09:41 │
 │                                                              │
 │   ╭────────────────────────────────────────────────────╮     │
 │   │  ~ ❯ xfrost-theme next                             │     │
